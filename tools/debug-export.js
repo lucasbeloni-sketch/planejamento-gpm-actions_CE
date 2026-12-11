@@ -40,7 +40,8 @@ const DEBUG_DIR = path.join(process.cwd(), "debug");
     await login(page, cfg);
     const contrato = cfg.contratos[0];
     const frame = await abrirConsulta(page, cfg);
-    await setDataInicio(frame, cfg);
+    const { ano, mes } = require("../src/util").anoMesVigente(cfg.timezone);
+    await setDataInicio(frame, cfg, ano, mes);
     await selecionarContrato(frame, cfg, contrato);
     await pesquisar(frame, cfg);
 

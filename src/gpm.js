@@ -17,7 +17,7 @@ const fs = require("fs");
 const path = require("path");
 const AdmZip = require("adm-zip");
 const crypto = require("crypto");
-const { anoMesVigente, contarLinhasDados } = require("./util");
+const { contarLinhasDados } = require("./util");
 
 const DEBUG_DIR = path.join(process.cwd(), "debug");
 const FRAME_SEL = "#frameTelasGPM";
@@ -199,12 +199,11 @@ async function ajustarMesAnoCalendario(cal, ano, mes) {
   }
 }
 
-// Data Servico Inicio = dia 1 do mes vigente. O campo e um flatpickr cuja
+// Data Servico Inicio = dia 1 do mes alvo. O campo e um flatpickr cuja
 // instancia vive no input VISIVEL (.flatpickr-input). Tentamos setar pela API
 // (setDate) nesse elemento; se nao houver instancia, abrimos o calendario e
-// clicamos no dia 1. Deixamos data_final vazio (como a Skill).
-async function setDataInicio(frame, cfg) {
-  const { ano, mes } = anoMesVigente(cfg.timezone);
+// clicamos no dia 1. A data final e tratada em setDataFim.
+async function setDataInicio(frame, cfg, ano, mes) {
 
   // Espera o flatpickr inicializar (no CI a JS pode demorar mais que a tela
   // aparecer — sem isso, comFp=0 e caímos num fallback fragil).
@@ -269,6 +268,48 @@ async function setDataInicio(frame, cfg) {
   await sleep(400);
   const valor = await campo.inputValue().catch(() => "");
   console.log(`[gpm] Data Servico Inicio = 01/${String(mes).padStart(2, "0")}/${ano} via calendario (valor: ${valor}).`);
+}
+
+// Data Servico Fim. Mes fechado (anterior): ultimo dia do mes. Mes vigente
+// (dia = null): campo vazio, como sempre foi. So pela API do flatpickr e com
+// releitura do valor: se nao der pra GARANTIR a data final, lanca erro — subir o
+// mes anterior sem data final traria o mes vigente junto (o BANCO duplicaria
+// servicos que mudaram de status, que o drop_duplicates nao pega).
+async function setDataFim(frame, cfg, ano, mes, dia) {
+  const r = await frame.evaluate(({ sel, ano, mes, dia }) => {
+    const inputs = [...document.querySelectorAll("input")];
+    const ehFim = (i) => (sel && i.matches(sel)) ||
+      /data_final|data_fim/i.test(`${i.className} ${i.name} ${i.id}`) ||
+      /\bfim\b|\bfinal\b/i.test(i.placeholder || "");
+    const desc = (i) => ({ id: i.id, name: i.name, cls: (i.className || "").slice(0, 60), ph: i.placeholder || null, fp: !!i._flatpickr });
+    // Prioridade: override > classe data_final (par do red-border-data_inicial
+    // da Data Servico Inicio) > placeholder "Fim". A tela pode ter outros pares.
+    const comFp = inputs.filter((i) => i._flatpickr);
+    const el = (sel && comFp.find((i) => i.matches(sel))) ||
+      comFp.find((i) => /data_final/i.test(i.className || "")) ||
+      comFp.find(ehFim);
+    if (!el) return { ok: false, cands: inputs.filter(ehFim).map(desc) };
+    if (dia == null) {
+      if (el.value) el._flatpickr.clear();
+      return { ok: true, valor: el.value, el: desc(el) };
+    }
+    el._flatpickr.setDate(new Date(ano, mes - 1, dia), true);
+    const d = el._flatpickr.selectedDates[0];
+    const bate = !!d && d.getFullYear() === ano && d.getMonth() === mes - 1 && d.getDate() === dia && !!el.value;
+    return { ok: bate, valor: el.value, el: desc(el) };
+  }, { sel: cfg.selectors.dataServicoFim || null, ano, mes, dia });
+
+  const rotulo = dia == null ? "(vazia)" : `${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${ano}`;
+  if (!r.ok) {
+    if (dia == null && !(r.cands || []).length) {
+      console.warn("[gpm] Data Servico Fim: campo nao achado; segue sem data final (mes vigente).");
+      return;
+    }
+    await dumpFrame(frame, "data-fim-falha");
+    throw new Error(`Data Servico Fim ${rotulo}: nao consegui setar/confirmar. Diag: ${JSON.stringify(r)}`);
+  }
+  await sleep(300);
+  console.log(`[gpm] Data Servico Fim = ${rotulo} (valor: "${r.valor}"; campo ${JSON.stringify(r.el)}).`);
 }
 
 // Le {value,text} do <select> nativo do contrato (e o que o submit usa).
@@ -461,10 +502,14 @@ function extrairCsv(arqPath) {
   return { buffer, md5, bytes: buffer.length, linhas: contarLinhasDados(buffer), origem: ehZip ? "zip" : "csv-direto" };
 }
 
-async function baixarContrato(page, cfg, contrato, mesAno) {
-  console.log(`\n=== Contrato ${contrato.dropdown} (${contrato.prefixo}) ===`);
+// alvo = { ano, mes, mesAno, ultimoDia } (util.periodosAlvo): ultimoDia null =
+// mes vigente, sem data final.
+async function baixarContrato(page, cfg, contrato, alvo) {
+  const { ano, mes, mesAno, ultimoDia } = alvo;
+  console.log(`\n=== Contrato ${contrato.dropdown} (${contrato.prefixo}) ${mesAno} ===`);
   const frame = await abrirConsulta(page, cfg);
-  await setDataInicio(frame, cfg);
+  await setDataInicio(frame, cfg, ano, mes);
+  await setDataFim(frame, cfg, ano, mes, ultimoDia);
   await selecionarContrato(frame, cfg, contrato);
   await pesquisar(frame, cfg);
 
@@ -486,5 +531,5 @@ module.exports = {
   login, baixarContrato, extrairCsv, dump, dumpFrame,
   SemResultados, extrairAvisoDaTela,
   // expostos p/ debug/calibracao (tools/*):
-  abrirConsulta, setDataInicio, selecionarContrato, pesquisar, exportar,
+  abrirConsulta, setDataInicio, setDataFim, selecionarContrato, pesquisar, exportar,
 };

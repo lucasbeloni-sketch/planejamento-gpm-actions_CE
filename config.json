@@ -6,6 +6,9 @@
   "zipPattern": "consulta_servicos",
   "minLinhasDados": 1,
 
+  "_comentario_periodo": "Todo run baixa 2 arquivos por contrato (decisao do usuario 11/12/2026): mes anterior fechado (Data Servico Inicio dia 1, Fim = ultimo dia) e mes vigente (Inicio dia 1, Fim vazio). incluirMesAnterior=false volta ao so-vigente. selectors.dataServicoFim: override do campo de data final (null = heuristica data_final / placeholder Fim).",
+  "incluirMesAnterior": true,
+
   "_comentario_export": "O botao verde 'Excel/CSV' chama change_lnk(): seta form_principal.action e submete num popup. Em vez de clicar (popup), submetemos o form na propria janela (target=_self) para este endpoint, capturando o download.",
   "exportFormId": "form_principal",
   "exportAction": "/gpm/geral/consulta_servico_csv.php",
@@ -20,18 +23,19 @@
     "loginPass": "#idSenha",
     "loginSubmit": "button:has-text('Entrar')",
     "dataServicoInicio": null,
+    "dataServicoFim": null,
     "contratoDropdown": null,
     "pesquisar": null,
     "exportarExcelCsv": null
   },
 
-  "_comentario_turnos": "Etapa Turnos (job turnos): Servico > Turnos > Consulta Turno. consultaUrl calibrada em 11/12/2026 (se virar null, o robo acha o link do menu pelo menuTexto e loga a URL). Data Inicial = dia 1 do mes; export = botao DataTables CSV (download direto). Arquivo PREFIXO - mm.aaaa.csv na pasta Turnos (Bases), so com turnos ABERTOS no mes (colunaAbertura). So o mes vigente (decisao do usuario 11/12/2026). mesAnteriorAteDia > 0 faria rebaixar o mes anterior ate esse dia.",
+  "_comentario_turnos": "Etapa Turnos (job turnos): Servico > Turnos > Consulta Turno. consultaUrl calibrada em 11/12/2026 (se virar null, o robo acha o link do menu pelo menuTexto e loga a URL). Data Inicial = dia 1 do mes; export = botao DataTables CSV (download direto). Arquivo PREFIXO - mm.aaaa.csv na pasta Turnos (Bases), so com turnos ABERTOS no mes (colunaAbertura). Todo run gera 2 arquivos: mes anterior + mes vigente (decisao do usuario 11/12/2026). incluirMesAnterior=false volta ao so-vigente.",
   "turnos": {
     "consultaUrl": "https://sirtecce.gpm.srv.br/ci/Servico/ConsultaTurno",
     "menuTexto": "Consulta Turno",
     "destFolderId": "1s-PAJpDUvGWS2s1sUzRbxmeuHu3pKgsw",
     "colunaAbertura": "Data início",
-    "mesAnteriorAteDia": 0,
+    "incluirMesAnterior": true,
     "minLinhasDados": 1,
     "contratos": [
       { "dropdown": "JA10188071/2026_SOC_SOT", "prefixo": "SOC.SOT" }

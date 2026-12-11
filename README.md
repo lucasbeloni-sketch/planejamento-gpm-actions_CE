@@ -159,16 +159,35 @@ fica parada e a issue de falha diz `turnos`.
 - Destino: pasta `Turnos` (`1s-PAJpDUvGWS2s1sUzRbxmeuHu3pKgsw`), arquivo
   `SOC.SOT - mm.aaaa.csv`, sobrescrito a cada run.
 - O arquivo do mes so leva turnos **abertos** no mes (coluna `Data início`): o
-  dia do turno e o dia da abertura. So o mes vigente e enviado
-  (`mesAnteriorAteDia: 0`; com N > 0 rebaixaria o mes anterior ate o dia N).
+  dia do turno e o dia da abertura. Um download so (o GPM ignora a Data Inicial
+  e devolve o historico inteiro), separado em **mes anterior + mes vigente**.
 - Sem turno no mes: termina verde e preserva o arquivo (igual a Etapa 1).
 - `config.json -> turnos.consultaUrl` em `null`: a URL e achada pelo link do menu
   e sai no log (`[turnos] URL da tela: ...`); fixe-a no config depois.
 
 Teste sem mexer no Drive: Actions -> Run workflow com `somente_turnos` +
-`turnos_dry_run`: o log mostra so o resumo (bytes, colunas, qtd de turnos, faixa
+`dry_run`: o log mostra so o resumo (bytes, colunas, qtd de turnos, faixa
 de datas). O CSV nao vai pra artefato porque o repo e publico. Local:
 `$env:DRY_RUN="1"; $env:HEADED="1"; npm run turnos`.
+
+## Periodo: mes anterior + mes vigente
+
+Desde 11/12/2026 a Etapa 1 e a etapa Turnos geram **2 arquivos por contrato** a
+cada run (`config.json -> incluirMesAnterior` / `turnos.incluirMesAnterior`):
+
+| Arquivo | Consulta Servicos | Turnos |
+|---|---|---|
+| mes anterior (ex.: `11.2026`) | Inicio 01/11, Fim 30/11 | turnos abertos em 11/2026 |
+| mes vigente (ex.: `12.2026`) | Inicio 01/12, Fim vazio | turnos abertos em 12/2026 |
+
+O mes anterior e rebaixado sempre pra pegar o que muda depois da virada (status,
+retorno de campo, fechamento de turno). Na Consulta Servicos a Data Servico Fim e
+conferida depois de setada: se o campo nao for achado/confirmado, o mes anterior
+**falha** em vez de subir um arquivo com o mes vigente junto (o BANCO duplicaria
+servicos que mudaram de status).
+
+Teste: Run workflow com `dry_run` (baixa tudo, nao envia nada, Etapas 2-4 nao
+rodam).
 
 ## Pesquisa vazia vs export quebrado
 

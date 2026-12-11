@@ -1,30 +1,6 @@
 // Funcoes puras da etapa Turnos (sem browser/rede) — testadas em test/turnos.test.js.
 
-const { anoMesVigente } = require("./util");
-
 const pad2 = (n) => String(n).padStart(2, "0");
-
-// Dia do mes (1-31) de hoje no timezone alvo.
-function diaVigente(tz, now = new Date()) {
-  const p = new Intl.DateTimeFormat("en-CA", { timeZone: tz, day: "2-digit" }).formatToParts(now);
-  return Number(p.find((x) => x.type === "day").value);
-}
-
-// Meses a baixar neste run. Sempre o vigente; nos primeiros `ateDia` dias do mes
-// tambem o anterior, pra fechar os turnos abertos no fim do mes (dia do turno =
-// dia da ABERTURA, entao um turno de 30/11 fechado em 01/12 vive no arquivo de
-// novembro e so ganha "Data fim"/situacao final depois da virada).
-// Devolve [{ ano, mes, mesAno: "mm.aaaa" }], o anterior primeiro.
-function mesesAlvo(tz, ateDia = 0, now = new Date()) {
-  const { ano, mes } = anoMesVigente(tz, now);
-  const alvos = [];
-  if (ateDia > 0 && diaVigente(tz, now) <= ateDia) {
-    const a = mes === 1 ? { ano: ano - 1, mes: 12 } : { ano, mes: mes - 1 };
-    alvos.push({ ...a, mesAno: `${pad2(a.mes)}.${a.ano}` });
-  }
-  alvos.push({ ano, mes, mesAno: `${pad2(mes)}.${ano}` });
-  return alvos;
-}
 
 // Quebra o texto do CSV em registros, respeitando aspas (um campo entre aspas
 // pode conter ";" ou quebra de linha). Devolve [{ raw, campos }]: `raw` e o texto
@@ -86,4 +62,4 @@ function filtrarPorMesAbertura(buffer, ano, mes, coluna = "Data início") {
   return { buffer: Buffer.from(out, "utf8"), mantidas: mantidos.length, removidas: dados.length - mantidos.length };
 }
 
-module.exports = { diaVigente, mesesAlvo, registrosCsv, filtrarPorMesAbertura };
+module.exports = { registrosCsv, filtrarPorMesAbertura };

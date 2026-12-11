@@ -15,8 +15,8 @@ on:
         description: "Rodar so a etapa Turnos (pula as Etapas 1-4)"
         type: boolean
         default: false
-      turnos_dry_run:
-        description: "Turnos em teste: baixa e filtra mas NAO envia ao Drive (so resumo no log)"
+      dry_run:
+        description: "Teste: Consulta Servicos e Turnos baixam mas NAO enviam ao Drive (so resumo no log); Etapas 2-4 nao rodam"
         type: boolean
         default: false
 
@@ -56,6 +56,7 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           GPM_USER: ${{ secrets.GPM_USER }}
           GPM_PASS: ${{ secrets.GPM_PASS }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
 
       - name: Upload artefatos de debug (em caso de falha)
         if: failure()
@@ -93,7 +94,7 @@ jobs:
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
           GPM_USER: ${{ secrets.GPM_USER }}
           GPM_PASS: ${{ secrets.GPM_PASS }}
-          DRY_RUN: ${{ inputs.turnos_dry_run && '1' || '' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
 
       - name: Upload artefatos de debug (em caso de falha)
         if: failure()
@@ -108,7 +109,7 @@ jobs:
   # gera o BANCO.csv e atualiza a aba BD_ConsultaServ.
   compilador:
     needs: baixar
-    if: ${{ !inputs.somente_plan && !inputs.somente_turnos }}
+    if: ${{ !inputs.somente_plan && !inputs.somente_turnos && !inputs.dry_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -132,7 +133,7 @@ jobs:
     needs: compilador
     # Roda no fluxo normal (compilador OK) e tambem quando somente_plan pula o
     # compilador (result 'skipped'). So nao roda se o compilador falhar/cancelar.
-    if: ${{ always() && !inputs.somente_turnos && needs.compilador.result != 'failure' && needs.compilador.result != 'cancelled' }}
+    if: ${{ always() && !inputs.somente_turnos && !inputs.dry_run && needs.compilador.result != 'failure' && needs.compilador.result != 'cancelled' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

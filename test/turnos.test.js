@@ -1,28 +1,29 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { mesesAlvo, registrosCsv, filtrarPorMesAbertura } = require("../src/turnos-util");
+const { registrosCsv, filtrarPorMesAbertura } = require("../src/turnos-util");
+const { periodosAlvo } = require("../src/util");
 
 const TZ = "America/Sao_Paulo";
 
-test("mesesAlvo: meio do mes baixa so o vigente", () => {
-  const r = mesesAlvo(TZ, 3, new Date("2026-12-10T15:00:00Z"));
-  assert.deepStrictEqual(r.map((x) => x.mesAno), ["12.2026"]);
+test("periodosAlvo: 11/12/2026 -> novembro fechado (ate 30) + dezembro aberto", () => {
+  assert.deepStrictEqual(periodosAlvo(TZ, true, new Date("2026-12-11T15:00:00Z")), [
+    { ano: 2026, mes: 11, mesAno: "11.2026", ultimoDia: 30 },
+    { ano: 2026, mes: 12, mesAno: "12.2026", ultimoDia: null },
+  ]);
 });
 
-test("mesesAlvo: ate o dia 3 inclui o mes anterior (virada de ano)", () => {
-  const r = mesesAlvo(TZ, 3, new Date("2027-01-03T15:00:00Z"));
-  assert.deepStrictEqual(r.map((x) => x.mesAno), ["12.2026", "01.2027"]);
-  assert.deepStrictEqual(r[0], { ano: 2026, mes: 12, mesAno: "12.2026" });
+test("periodosAlvo: virada de ano e fevereiro", () => {
+  assert.deepStrictEqual(periodosAlvo(TZ, true, new Date("2027-01-05T15:00:00Z")).map((x) => [x.mesAno, x.ultimoDia]),
+    [["12.2026", 31], ["01.2027", null]]);
+  assert.strictEqual(periodosAlvo(TZ, true, new Date("2028-03-10T15:00:00Z"))[0].ultimoDia, 29); // 2028 bissexto
 });
 
-test("mesesAlvo: usa o fuso de SP (02h UTC do dia 4 ainda e dia 3 em SP)", () => {
-  const r = mesesAlvo(TZ, 3, new Date("2026-12-04T02:00:00Z"));
-  assert.deepStrictEqual(r.map((x) => x.mesAno), ["11.2026", "12.2026"]);
+test("periodosAlvo: fuso de SP (02h UTC do dia 1 ainda e o mes anterior em SP)", () => {
+  assert.deepStrictEqual(periodosAlvo(TZ, true, new Date("2026-12-01T02:00:00Z")).map((x) => x.mesAno), ["10.2026", "11.2026"]);
 });
 
-test("mesesAlvo: ateDia=0 desliga o mes anterior", () => {
-  const r = mesesAlvo(TZ, 0, new Date("2026-12-01T15:00:00Z"));
-  assert.deepStrictEqual(r.map((x) => x.mesAno), ["12.2026"]);
+test("periodosAlvo: incluirAnterior=false = so o vigente", () => {
+  assert.deepStrictEqual(periodosAlvo(TZ, false, new Date("2026-12-11T15:00:00Z")).map((x) => x.mesAno), ["12.2026"]);
 });
 
 test("registrosCsv: respeita aspas com ; e quebra de linha dentro", () => {
