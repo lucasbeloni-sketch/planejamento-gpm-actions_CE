@@ -1,10 +1,8 @@
 // Etapa Turnos: login -> por contrato e mes alvo: Consulta Turno -> CSV ->
 // filtra pelo mes da abertura -> sobe "PREFIXO - mm.aaaa.csv" na pasta Turnos.
-// HEADED=1 abre o browser; DRY_RUN=1 baixa e filtra mas nao envia (o CSV final
-// fica em ./debug/turnos-final-*.csv pra conferir).
+// HEADED=1 abre o browser; DRY_RUN=1 baixa e filtra mas nao envia (so loga um
+// resumo: bytes, colunas, qtd de turnos, faixa de datas — nada de dado pessoal).
 
-const fs = require("fs");
-const path = require("path");
 const { chromium } = require("playwright");
 const cfg = require("../config.json");
 const { login, dump } = require("./gpm");
@@ -55,10 +53,14 @@ async function comRetry(fn, label, tentativas = 2) {
             throw new Error(`${mantidas} turno(s) no mes (< minimo ${t.minLinhasDados ?? 1}). NAO sobrescrevo o arquivo do mes.`);
           }
           if (dryRun) {
-            fs.mkdirSync("debug", { recursive: true });
-            const p = path.join("debug", `turnos-final-${nomeFinal}`);
-            fs.writeFileSync(p, buffer);
-            console.log(`[turnos] DRY_RUN: ${nomeFinal} NAO enviado (copia em ${p}).`);
+            // Repo publico: o CSV (nomes, placas, matriculas) NAO vai pra artefato
+            // nem pro log. So o resumo, pra conferir contra o arquivo manual.
+            const { registrosCsv } = require("./turnos-util");
+            const regs = registrosCsv(buffer.toString("utf8").replace(/^\ufeff/, ""));
+            const iAb = regs[0].campos.findIndex((c) => /data in[ií]cio$/i.test(c.trim()));
+            const datas = regs.slice(1).map((r) => r.campos[iAb]).sort((a, b) => a.slice(6, 10) + a.slice(3, 5) + a.slice(0, 2) < b.slice(6, 10) + b.slice(3, 5) + b.slice(0, 2) ? -1 : 1);
+            console.log(`[turnos] DRY_RUN: ${nomeFinal} NAO enviado. ${buffer.length} bytes, BOM=${buffer[0] === 0xef}, ${regs[0].campos.length} colunas, ${mantidas} turnos, abertura de ${datas[0]} a ${datas[datas.length - 1]}.`);
+            console.log(`[turnos] DRY_RUN: cabecalho = ${regs[0].campos.join(" | ")}`);
             ok.push(`${nomeFinal}: dry-run (${mantidas} turnos)`);
           } else {
             const r = await uploadCsv(buffer, nomeFinal, { destFolderId: t.destFolderId });

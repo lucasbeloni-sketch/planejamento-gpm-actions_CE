@@ -166,7 +166,8 @@ fica parada e a issue de falha diz `turnos`.
   e sai no log (`[turnos] URL da tela: ...`); fixe-a no config depois.
 
 Teste sem mexer no Drive: Actions -> Run workflow com `somente_turnos` +
-`turnos_dry_run`. O CSV final sai no artefato `turnos-debug`. Local:
+`turnos_dry_run`: o log mostra so o resumo (bytes, colunas, qtd de turnos, faixa
+de datas). O CSV nao vai pra artefato porque o repo e publico. Local:
 `$env:DRY_RUN="1"; $env:HEADED="1"; npm run turnos`.
 
 ## Pesquisa vazia vs export quebrado

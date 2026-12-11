@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       turnos_dry_run:
-        description: "Turnos em teste: baixa e filtra mas NAO envia ao Drive (CSV sai no artefato turnos-debug)"
+        description: "Turnos em teste: baixa e filtra mas NAO envia ao Drive (so resumo no log)"
         type: boolean
         default: false
 
@@ -94,10 +94,9 @@ jobs:
           GPM_USER: ${{ secrets.GPM_USER }}
           GPM_PASS: ${{ secrets.GPM_PASS }}
           DRY_RUN: ${{ inputs.turnos_dry_run && '1' || '' }}
-          DEBUG_DUMP: ${{ inputs.turnos_dry_run && '1' || '' }}
 
-      - name: Upload artefatos de debug (falha ou dry run)
-        if: ${{ failure() || inputs.turnos_dry_run }}
+      - name: Upload artefatos de debug (em caso de falha)
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: turnos-debug
