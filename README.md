@@ -159,8 +159,8 @@ fica parada e a issue de falha diz `turnos`.
 - Destino: pasta `Turnos` (`1s-PAJpDUvGWS2s1sUzRbxmeuHu3pKgsw`), arquivo
   `SOC.SOT - mm.aaaa.csv`, sobrescrito a cada run.
 - O arquivo do mes so leva turnos **abertos** no mes (coluna `Data início`): o
-  dia do turno e o dia da abertura. Ate o dia `mesAnteriorAteDia` (3) o run
-  tambem rebaixa o mes anterior, pra pegar o fechamento dos turnos da virada.
+  dia do turno e o dia da abertura. So o mes vigente e enviado
+  (`mesAnteriorAteDia: 0`; com N > 0 rebaixaria o mes anterior ate o dia N).
 - Sem turno no mes: termina verde e preserva o arquivo (igual a Etapa 1).
 - `config.json -> turnos.consultaUrl` em `null`: a URL e achada pelo link do menu
   e sai no log (`[turnos] URL da tela: ...`); fixe-a no config depois.

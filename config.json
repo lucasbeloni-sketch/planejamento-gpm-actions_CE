@@ -25,13 +25,13 @@
     "exportarExcelCsv": null
   },
 
-  "_comentario_turnos": "Etapa Turnos (job turnos): Servico > Turnos > Consulta Turno. consultaUrl calibrada em 11/12/2026 (se virar null, o robo acha o link do menu pelo menuTexto e loga a URL). Data Inicial = dia 1 do mes; export = botao DataTables CSV (download direto). Arquivo PREFIXO - mm.aaaa.csv na pasta Turnos (Bases), so com turnos ABERTOS no mes (colunaAbertura). Ate o dia mesAnteriorAteDia tambem rebaixa o mes anterior pra fechar os turnos da virada.",
+  "_comentario_turnos": "Etapa Turnos (job turnos): Servico > Turnos > Consulta Turno. consultaUrl calibrada em 11/12/2026 (se virar null, o robo acha o link do menu pelo menuTexto e loga a URL). Data Inicial = dia 1 do mes; export = botao DataTables CSV (download direto). Arquivo PREFIXO - mm.aaaa.csv na pasta Turnos (Bases), so com turnos ABERTOS no mes (colunaAbertura). So o mes vigente (decisao do usuario 11/12/2026). mesAnteriorAteDia > 0 faria rebaixar o mes anterior ate esse dia.",
   "turnos": {
     "consultaUrl": "https://sirtecce.gpm.srv.br/ci/Servico/ConsultaTurno",
     "menuTexto": "Consulta Turno",
     "destFolderId": "1s-PAJpDUvGWS2s1sUzRbxmeuHu3pKgsw",
     "colunaAbertura": "Data início",
-    "mesAnteriorAteDia": 3,
+    "mesAnteriorAteDia": 0,
     "minLinhasDados": 1,
     "contratos": [
       { "dropdown": "JA10188071/2026_SOC_SOT", "prefixo": "SOC.SOT" }
