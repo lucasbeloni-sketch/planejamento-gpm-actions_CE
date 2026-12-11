@@ -274,8 +274,10 @@ async function exportarCsv(page, frame, cfg) {
   }
   if (!download) throw new Error("Export sem objeto de download.");
   const sug = download.suggestedFilename();
-  fs.mkdirSync(DEBUG_DIR, { recursive: true });
-  const destino = path.join(DEBUG_DIR, `turnos-download-${sug || "arquivo.csv"}`);
+  // Fora de debug/ (sobe como artefato; repo publico).
+  const dir = path.join(process.cwd(), "downloads");
+  fs.mkdirSync(dir, { recursive: true });
+  const destino = path.join(dir, `turnos-download-${sug || "arquivo.csv"}`);
   await download.saveAs(destino);
   console.log(`[turnos] download recebido: "${sug}" -> ${destino}`);
   return destino;

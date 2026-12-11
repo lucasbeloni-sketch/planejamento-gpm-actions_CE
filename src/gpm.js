@@ -20,6 +20,9 @@ const crypto = require("crypto");
 const { contarLinhasDados } = require("./util");
 
 const DEBUG_DIR = path.join(process.cwd(), "debug");
+// Downloads (CSV/zip com dados de servico) ficam FORA de debug/: debug/ sobe como
+// artefato do run e o repo e publico.
+const DOWNLOAD_DIR = path.join(process.cwd(), "downloads");
 const FRAME_SEL = "#frameTelasGPM";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -204,6 +207,13 @@ async function ajustarMesAnoCalendario(cal, ano, mes) {
 // (setDate) nesse elemento; se nao houver instancia, abrimos o calendario e
 // clicamos no dia 1. A data final e tratada em setDataFim.
 async function setDataInicio(frame, cfg, ano, mes) {
+  // Diagnostico (so atributos, sem dados): todos os campos de data da tela.
+  if (!setDataInicio.logado) {
+    const campos = await frame.evaluate(() => [...document.querySelectorAll("input.flatpickr-input, input[class*='data']")]
+      .map((i) => `${i.id || "-"}/${i.name || "-"} ph="${i.placeholder || ""}" fp=${!!i._flatpickr} cls="${i.className}"`)).catch(() => []);
+    console.log(`[gpm] campos de data na tela (${campos.length}):\n    ${campos.join("\n    ")}`);
+    setDataInicio.logado = true;
+  }
 
   // Espera o flatpickr inicializar (no CI a JS pode demorar mais que a tela
   // aparecer — sem isso, comFp=0 e caímos num fallback fragil).
@@ -278,25 +288,35 @@ async function setDataInicio(frame, cfg, ano, mes) {
 async function setDataFim(frame, cfg, ano, mes, dia) {
   const r = await frame.evaluate(({ sel, ano, mes, dia }) => {
     const inputs = [...document.querySelectorAll("input")];
-    const ehFim = (i) => (sel && i.matches(sel)) ||
-      /data_final|data_fim/i.test(`${i.className} ${i.name} ${i.id}`) ||
-      /\bfim\b|\bfinal\b/i.test(i.placeholder || "");
-    const desc = (i) => ({ id: i.id, name: i.name, cls: (i.className || "").slice(0, 60), ph: i.placeholder || null, fp: !!i._flatpickr });
-    // Prioridade: override > classe data_final (par do red-border-data_inicial
-    // da Data Servico Inicio) > placeholder "Fim". A tela pode ter outros pares.
-    const comFp = inputs.filter((i) => i._flatpickr);
+    // NUNCA o campo de inicio: no GPM o input de inicio (id data_inicial) carrega
+    // classes do par (ex.: data_final) — por isso id/placeholder decidem.
+    const ehInicio = (i) => /data_inicial/i.test(`${i.id} ${i.name}`) || /in[ií]cio/i.test(i.placeholder || "");
+    const ehFim = (i) => !ehInicio(i) && ((sel && i.matches(sel)) ||
+      /data_final|data_fim/i.test(`${i.id} ${i.name}`) ||
+      /\bfim\b|\bfinal\b/i.test(i.placeholder || ""));
+    const desc = (i) => ({ id: i.id, name: i.name, cls: i.className || "", ph: i.placeholder || null, fp: !!i._flatpickr });
+    // Conferencia cruzada: o campo de inicio tem que continuar no dia 1 do mes.
+    const iniOk = () => {
+      const ini = inputs.find((i) => i._flatpickr && /data_inicial/i.test(i.id || ""));
+      const d = ini && ini._flatpickr.selectedDates[0];
+      return !!d && d.getFullYear() === ano && d.getMonth() === mes - 1 && d.getDate() === 1;
+    };
+    // Prioridade: override > placeholder "Data Servico Fim" > id/name data_final
+    // > placeholder Fim/Final. A tela tem outros pares de data (14 flatpickrs).
+    const comFp = inputs.filter((i) => i._flatpickr && !ehInicio(i));
     const el = (sel && comFp.find((i) => i.matches(sel))) ||
-      comFp.find((i) => /data_final/i.test(i.className || "")) ||
+      comFp.find((i) => /data\s+servi[cç]o\s+fim/i.test(i.placeholder || "")) ||
+      comFp.find((i) => /data_final/i.test(`${i.id} ${i.name}`)) ||
       comFp.find(ehFim);
     if (!el) return { ok: false, cands: inputs.filter(ehFim).map(desc) };
     if (dia == null) {
       if (el.value) el._flatpickr.clear();
-      return { ok: true, valor: el.value, el: desc(el) };
+      return { ok: iniOk(), valor: el.value, el: desc(el), inicioOk: iniOk() };
     }
     el._flatpickr.setDate(new Date(ano, mes - 1, dia), true);
     const d = el._flatpickr.selectedDates[0];
     const bate = !!d && d.getFullYear() === ano && d.getMonth() === mes - 1 && d.getDate() === dia && !!el.value;
-    return { ok: bate, valor: el.value, el: desc(el) };
+    return { ok: bate && iniOk(), valor: el.value, el: desc(el), inicioOk: iniOk() };
   }, { sel: cfg.selectors.dataServicoFim || null, ano, mes, dia });
 
   const rotulo = dia == null ? "(vazia)" : `${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${ano}`;
@@ -463,8 +483,8 @@ async function exportar(page, frame, cfg) {
   if (!download) throw new Error("Export sem objeto de download.");
 
   const sug = download.suggestedFilename();
-  fs.mkdirSync(DEBUG_DIR, { recursive: true });
-  const destino = path.join(DEBUG_DIR, `ultimo-download-${sug || "arquivo"}`);
+  fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
+  const destino = path.join(DOWNLOAD_DIR, `ultimo-download-${sug || "arquivo"}`);
   await download.saveAs(destino);
   console.log(`[gpm] download recebido: "${sug}" -> ${destino}`);
   return destino;

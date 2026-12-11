@@ -9,6 +9,17 @@ const { login, baixarContrato, dump } = require("./gpm");
 const { uploadCsv } = require("./drive");
 const { periodosAlvo } = require("./util");
 
+// Resumo sem dado pessoal pro dry run: menor e maior data de uma coluna dd-mm-aaaa.
+function faixaDatas(buffer, coluna) {
+  const { registrosCsv } = require("./turnos-util");
+  const regs = registrosCsv(buffer.toString("utf8").replace(/^\ufeff/, ""));
+  const i = regs.length ? regs[0].campos.findIndex((c) => c.trim().toLowerCase() === coluna) : -1;
+  if (i < 0) return `${coluna}: coluna nao achada`;
+  const chave = (v) => { const m = String(v).match(/(\d{2})[-/](\d{2})[-/](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+  const ds = regs.slice(1).map((r) => chave(r.campos[i])).filter(Boolean).sort();
+  return ds.length ? `${coluna} de ${ds[0]} a ${ds[ds.length - 1]}` : `${coluna}: vazia`;
+}
+
 // Retenta fn ate `tentativas` vezes (GPM e flaky). Loga cada tentativa.
 async function comRetry(fn, label, tentativas = 2) {
   let err;
@@ -33,21 +44,23 @@ async function comRetry(fn, label, tentativas = 2) {
   console.log(`[run] meses=${alvos.map((a) => `${a.mesAno}${a.ultimoDia ? ` (01-${a.ultimoDia})` : " (01 em diante)"}`).join(", ")} | headless=${headless} | dryRun=${dryRun} | contratos=${cfg.contratos.length}`);
 
   const browser = await chromium.launch({ headless });
-  const context = await browser.newContext({ acceptDownloads: true });
-  const page = await context.newPage();
-  page.setDefaultTimeout(20000);
 
   const resultados = [];
   const vazios = [];
   let falhou = false;
   try {
-    await login(page, cfg);
-
     const minLinhas = cfg.minLinhasDados ?? 1;
     for (const contrato of cfg.contratos) {
       for (const alvo of alvos) {
         const rotulo = `${contrato.prefixo} ${alvo.mesAno}`;
+        // Sessao NOVA (contexto + login) por periodo: na 2a pesquisa da mesma
+        // sessao a tela voltava sem os flatpickrs (comFp=0, run 48810576248).
+        // Uma pesquisa por sessao e o caso que sempre funcionou.
+        const context = await browser.newContext({ acceptDownloads: true });
+        const page = await context.newPage();
+        page.setDefaultTimeout(20000);
         try {
+          await login(page, cfg);
           const { buffer, md5, bytes, linhas, nomeFinal } = await comRetry(
             () => baixarContrato(page, cfg, contrato, alvo),
             rotulo
@@ -60,7 +73,7 @@ async function comRetry(fn, label, tentativas = 2) {
           }
 
           if (dryRun) {
-            console.log(`[run] DRY_RUN: ${nomeFinal} (${bytes} bytes, ${linhas} linhas) NAO enviado ao Drive.`);
+            console.log(`[run] DRY_RUN: ${nomeFinal} (${bytes} bytes, ${linhas} linhas, ${faixaDatas(buffer, "data_geracao")}) NAO enviado ao Drive.`);
             resultados.push({ nomeFinal, md5, bytes, linhas, acao: "dry-run" });
           } else {
             const r = await uploadCsv(buffer, nomeFinal, cfg);
@@ -76,13 +89,15 @@ async function comRetry(fn, label, tentativas = 2) {
           }
           falhou = true;
           console.error(`[run] ERRO em ${rotulo}: ${e.message}`);
+          await dump(page, `erro-${contrato.prefixo}-${alvo.mesAno}`);
+        } finally {
+          await context.close().catch(() => {});
         }
       }
     }
   } catch (e) {
     falhou = true;
     console.error(`[run] ERRO fatal: ${e.message}`);
-    await dump(page, "erro-fatal");
   } finally {
     await browser.close();
   }
