@@ -143,59 +143,63 @@ async function setDataInicial(frame, cfg, ano, mes) {
   console.log(`[turnos] Data Inicial = 01/${pad2(mes)}/${ano} via ${r.via} (valor: ${r.valor}; campo ${JSON.stringify(r.el)}).`);
 }
 
-// Contrato: acha o <select> que tem a opcao do contrato (o id pode diferir da
-// Consulta Servicos), marca a opcao no select nativo (e o que vai no submit) e,
-// se houver Choices.js, tenta tambem pela UI pra manter o widget coerente.
+// Contrato: na Consulta Turno e um Choices.js multiplo (#contratos): o <select>
+// nativo nasce VAZIO e a opcao (value=7) so existe na lista do widget; ao
+// escolher, o Choices cria o <option selected> no nativo (que vai no submit).
+// Entao: acha o item do Choices pelo texto, abre o dropdown, clica no item e
+// confere no nativo. Se a tela tiver <select> comum com a opcao, marca direto.
 async function selecionarContrato(frame, cfg, contrato) {
   const alvo = contrato.dropdown;
   await frame.waitForFunction((alvo) =>
-    [...document.querySelectorAll("select option")].some((o) => o.text.includes(alvo)),
+    [...document.querySelectorAll("select option, .choices__item--choice")]
+      .some((o) => (o.textContent || "").includes(alvo)),
   alvo, { timeout: 20000 }).catch(() => {});
 
   const r = await frame.evaluate((alvo) => {
-    const selects = [...document.querySelectorAll("select")];
-    const s = selects.find((x) => [...x.options].some((o) => o.text.includes(alvo)));
-    if (!s) return { ok: false, selects: selects.map((x) => ({ id: x.id, name: x.name, n: x.options.length })) };
-    return { ok: true, id: s.id, name: s.name, multiple: s.multiple, choices: !!s.closest(".choices") };
+    const item = [...document.querySelectorAll(".choices__item--choice")].find((o) => (o.textContent || "").includes(alvo));
+    if (item) {
+      const s = item.closest(".choices").querySelector("select");
+      return { ok: true, via: "choices", id: s.id, name: s.name, itemId: item.id };
+    }
+    const s = [...document.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.text.includes(alvo)));
+    if (s) return { ok: true, via: "nativo", id: s.id, name: s.name };
+    return { ok: false, selects: [...document.querySelectorAll("select")].map((x) => ({ id: x.id, n: x.options.length })) };
   }, alvo);
   if (!r.ok) {
     await dumpFrame(frame, `turnos-contrato-falha-${contrato.prefixo}`);
-    throw new Error(`Nenhum select com o contrato "${alvo}". Selects: ${JSON.stringify(r.selects)}`);
+    throw new Error(`Contrato "${alvo}" nao achado nem em select nem no Choices. Selects: ${JSON.stringify(r.selects)}`);
   }
-
   const selCss = r.id ? `#${r.id}` : `select[name="${r.name}"]`;
-  if (r.choices) {
-    const wrap = frame.locator(`div.choices:has(${selCss})`).first();
-    const inner = wrap.locator(".choices__inner").first();
-    const busca = wrap.locator("input.choices__input--cloned").first();
-    const token = contrato.search || (alvo.match(/\d{5,}/) || [])[0] || alvo.slice(0, 6);
-    await inner.click({ force: true }).catch(() => {});
-    await sleep(400);
-    if (await busca.isVisible().catch(() => false)) {
-      await busca.fill(token);
-      await sleep(900);
-      await busca.press("Enter").catch(() => {});
-      await sleep(400);
-    }
-  }
 
-  // Garante no nativo (idempotente se a UI ja marcou).
-  const final = await frame.evaluate(({ selCss, alvo }) => {
-    const s = document.querySelector(selCss);
-    const op = [...s.options].find((o) => o.text.includes(alvo));
-    if (!op.selected) {
+  const lerSelecionados = () => frame.evaluate((selCss) =>
+    [...document.querySelector(selCss).selectedOptions].map((o) => o.text.trim()), selCss);
+
+  if (r.via === "choices") {
+    const wrap = frame.locator(`div.choices:has(${selCss})`).first();
+    const item = wrap.locator(`#${r.itemId}`);
+    for (let i = 0; i < 3 && !(await lerSelecionados()).some((t) => t.includes(alvo)); i++) {
+      await wrap.locator(".choices__inner").first().click({ force: true }).catch(() => {});
+      await sleep(400);
+      await item.click({ force: true, timeout: 5000 }).catch(() => {});
+      await sleep(500);
+    }
+    await frame.locator("body").click({ position: { x: 4, y: 4 } }).catch(() => {});
+  } else {
+    await frame.evaluate(({ selCss, alvo }) => {
+      const s = document.querySelector(selCss);
+      const op = [...s.options].find((o) => o.text.includes(alvo));
       if (!s.multiple) s.value = op.value;
       op.selected = true;
       s.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-    return [...s.selectedOptions].map((o) => o.text.trim());
-  }, { selCss, alvo });
+    }, { selCss, alvo });
+  }
 
+  const final = await lerSelecionados();
   if (!final.some((t) => t.includes(alvo))) {
     await dumpFrame(frame, `turnos-contrato-falha-${contrato.prefixo}`);
-    throw new Error(`Contrato nao ficou selecionado (${selCss}: ${JSON.stringify(final)}).`);
+    throw new Error(`Contrato nao ficou selecionado (${selCss} via ${r.via}: ${JSON.stringify(final)}).`);
   }
-  console.log(`[turnos] Contrato (${selCss}${r.choices ? ", Choices.js" : ""}): ${final.join(" | ")}`);
+  console.log(`[turnos] Contrato (${selCss} via ${r.via}): ${final.join(" | ")}`);
 }
 
 const SEL_CSV = (cfg) => [
