@@ -11,6 +11,14 @@ on:
         description: "Pular baixar+compilador e rodar so as Etapas 3 e 4 (Plan_Principal + COMPILADO)"
         type: boolean
         default: false
+      somente_turnos:
+        description: "Rodar so a etapa Turnos (pula as Etapas 1-4)"
+        type: boolean
+        default: false
+      turnos_dry_run:
+        description: "Turnos em teste: baixa e filtra mas NAO envia ao Drive (CSV sai no artefato turnos-debug)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +32,7 @@ concurrency:
 jobs:
   # Etapa 1: baixa o relatorio Consulta Servicos do GPM CE e sobe o CSV no Drive.
   baixar:
-    if: ${{ !inputs.somente_plan }}
+    if: ${{ !inputs.somente_plan && !inputs.somente_turnos }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -58,11 +66,50 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Etapa Turnos: baixa a Consulta Turno do GPM CE e sobe "SOC.SOT - mm.aaaa.csv"
+  # na pasta Turnos (base do Controle de Turno/Lancamento JZN). Roda DEPOIS do
+  # baixar (mesma conta do GPM: nada de duas sessoes ao mesmo tempo), mas mesmo se
+  # ele falhar. Ninguem depende deste job: falha aqui nao trava as Etapas 2-4.
+  turnos:
+    needs: baixar
+    if: ${{ always() && !inputs.somente_plan && needs.baixar.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+
+      - name: Install deps
+        run: npm ci || npm install
+
+      - name: Install Chromium (Playwright)
+        run: npx playwright install --with-deps chromium
+
+      - name: Baixar turnos e enviar ao Drive
+        run: npm run turnos
+        env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          GPM_USER: ${{ secrets.GPM_USER }}
+          GPM_PASS: ${{ secrets.GPM_PASS }}
+          DRY_RUN: ${{ inputs.turnos_dry_run && '1' || '' }}
+          DEBUG_DUMP: ${{ inputs.turnos_dry_run && '1' || '' }}
+
+      - name: Upload artefatos de debug (falha ou dry run)
+        if: ${{ failure() || inputs.turnos_dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: turnos-debug
+          path: debug/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Etapa 2: roda so depois do baixar terminar OK. Le os CSVs da pasta do Drive,
   # gera o BANCO.csv e atualiza a aba BD_ConsultaServ.
   compilador:
     needs: baixar
-    if: ${{ !inputs.somente_plan }}
+    if: ${{ !inputs.somente_plan && !inputs.somente_turnos }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -86,7 +133,7 @@ jobs:
     needs: compilador
     # Roda no fluxo normal (compilador OK) e tambem quando somente_plan pula o
     # compilador (result 'skipped'). So nao roda se o compilador falhar/cancelar.
-    if: ${{ always() && needs.compilador.result != 'failure' && needs.compilador.result != 'cancelled' }}
+    if: ${{ always() && !inputs.somente_turnos && needs.compilador.result != 'failure' && needs.compilador.result != 'cancelled' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -153,7 +200,7 @@ jobs:
         run: python plan_principal/compilador_planilha_principal_CE.py
 
   notify:
-    needs: [baixar, compilador, plan_principal, compilar_planilha]
+    needs: [baixar, turnos, compilador, plan_principal, compilar_planilha]
     if: failure()
     runs-on: ubuntu-latest
     steps:
@@ -168,10 +215,10 @@ jobs:
             const { owner, repo } = context.repo;
             const open = await github.rest.issues.listForRepo({ owner, repo, state: "open", labels: label });
             const needs = JSON.parse(process.env.NEEDS_JSON || "{}");
-            const failed = ["baixar", "compilador", "plan_principal", "compilar_planilha"]
+            const failed = ["baixar", "turnos", "compilador", "plan_principal", "compilar_planilha"]
               .filter((j) => needs[j] && needs[j].result === "failure")
               .join(", ") || "desconhecida";
-            const body = `Pipeline Planejamento CE falhou no run ${context.runId}.\n\nEtapa(s) com falha: **${failed}**\n\nLog: ${url}\n\nO CSV do mes, a \`BD_ConsultaServ\`, as \`Plan_Principal\` ou o \`COMPILADO.csv\` podem estar desatualizados ate o proximo run dar certo. Se a falha foi no \`baixar\`, baixe os artefatos de debug do run pra ver os screenshots.`;
+            const body = `Pipeline Planejamento CE falhou no run ${context.runId}.\n\nEtapa(s) com falha: **${failed}**\n\nLog: ${url}\n\nSe a falha foi no \`turnos\`, so a base da pasta Turnos fica parada (as outras etapas nao dependem dela). O CSV do mes, a \`BD_ConsultaServ\`, as \`Plan_Principal\` ou o \`COMPILADO.csv\` podem estar desatualizados ate o proximo run dar certo. Se a falha foi no \`baixar\`, baixe os artefatos de debug do run pra ver os screenshots.`;
             if (open.data.length) {
               await github.rest.issues.createComment({ owner, repo, issue_number: open.data[0].number, body });
             } else {

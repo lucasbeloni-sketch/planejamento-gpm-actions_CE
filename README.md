@@ -12,6 +12,8 @@ GPM, compila o banco, reaplica/congela as `Plan_Principal` das unidades e gera o
 | 3 | `plan_principal` | Python + gspread | Para cada unidade da aba `BD_Planilhas`: reaplica as formulas da `Plan_Principal`, espera o calculo, **congela** (cola valores) e roda o `preencherChuva` (BP/BQ via Open-Meteo). |
 | 4 | `compilar_planilha` | Python | Consolida os CSVs do `BACKUP_Planejamento` + `Plan_Principal!B5:CH` das unidades no `COMPILADO.csv` (subpasta `COMPLETO`). |
 
+| T | `turnos` | Node + Playwright | Baixa a **Consulta Turno** do GPM CE (Servico > Turnos > Consulta Turno) e sobe `SOC.SOT - mm.aaaa.csv` na pasta `Turnos` do Drive (base do Controle de Turno/Lancamento JZN). Detalhes em [Etapa Turnos](#etapa-turnos). |
+
 Cada etapa depende da anterior (`needs`). O job `notify` abre/comenta uma issue
 (label `pipeline-CE-falha`) dizendo **qual** etapa quebrou.
 
@@ -144,6 +146,28 @@ pip install -r plan_principal/requirements.txt
 python plan_principal/atualizar_plan_principal_CE.py        # Etapa 3
 python plan_principal/compilador_planilha_principal_CE.py   # Etapa 4
 ```
+
+## Etapa Turnos
+
+Job `turnos`, roda depois do `baixar` (mesma conta do GPM, uma sessao por vez)
+mesmo que ele falhe. Nenhuma etapa depende dele: se quebrar, so a pasta Turnos
+fica parada e a issue de falha diz `turnos`.
+
+- Tela: Servico > Turnos > Consulta Turno. Data Inicial = dia 1 do mes, contrato
+  `JA10188071/2026_SOC_SOT`, Pesquisar, botao verde **CSV** (DataTables, download
+  direto, `;` + BOM, mesmo formato do export manual).
+- Destino: pasta `Turnos` (`1s-PAJpDUvGWS2s1sUzRbxmeuHu3pKgsw`), arquivo
+  `SOC.SOT - mm.aaaa.csv`, sobrescrito a cada run.
+- O arquivo do mes so leva turnos **abertos** no mes (coluna `Data início`): o
+  dia do turno e o dia da abertura. Ate o dia `mesAnteriorAteDia` (3) o run
+  tambem rebaixa o mes anterior, pra pegar o fechamento dos turnos da virada.
+- Sem turno no mes: termina verde e preserva o arquivo (igual a Etapa 1).
+- `config.json -> turnos.consultaUrl` em `null`: a URL e achada pelo link do menu
+  e sai no log (`[turnos] URL da tela: ...`); fixe-a no config depois.
+
+Teste sem mexer no Drive: Actions -> Run workflow com `somente_turnos` +
+`turnos_dry_run`. O CSV final sai no artefato `turnos-debug`. Local:
+`$env:DRY_RUN="1"; $env:HEADED="1"; npm run turnos`.
 
 ## Pesquisa vazia vs export quebrado
 

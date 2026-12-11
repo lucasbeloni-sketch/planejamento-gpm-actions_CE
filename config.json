@@ -23,5 +23,23 @@
     "contratoDropdown": null,
     "pesquisar": null,
     "exportarExcelCsv": null
+  },
+
+  "_comentario_turnos": "Etapa Turnos (job turnos): Servico > Turnos > Consulta Turno. consultaUrl null = acha o link do menu pelo menuTexto e loga a URL (fixe aqui depois do 1o run). Data Inicial = dia 1 do mes; export = botao DataTables CSV (download direto). Arquivo PREFIXO - mm.aaaa.csv na pasta Turnos (Bases), so com turnos ABERTOS no mes (colunaAbertura). Ate o dia mesAnteriorAteDia tambem rebaixa o mes anterior pra fechar os turnos da virada.",
+  "turnos": {
+    "consultaUrl": null,
+    "menuTexto": "Consulta Turno",
+    "destFolderId": "1s-PAJpDUvGWS2s1sUzRbxmeuHu3pKgsw",
+    "colunaAbertura": "Data início",
+    "mesAnteriorAteDia": 3,
+    "minLinhasDados": 1,
+    "contratos": [
+      { "dropdown": "JA10188071/2026_SOC_SOT", "prefixo": "SOC.SOT" }
+    ],
+    "selectors": {
+      "dataInicial": null,
+      "pesquisar": null,
+      "exportarCsv": "button.buttons-csv"
+    }
   }
 }

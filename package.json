@@ -9,7 +9,8 @@
     "test": "node --test",
     "inspect": "node tools/inspect.js",
     "diag": "node tools/diag-contrato.js",
-    "check": "node tools/check-drive.js"
+    "check": "node tools/check-drive.js",
+    "turnos": "node src/baixar-turnos.js"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
