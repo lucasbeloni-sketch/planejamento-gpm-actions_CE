@@ -334,6 +334,11 @@ def split_header(rows: List[List[Any]]):
     header = next((row for row in rows if is_header_row(row)), None)
     return header, [row for row in rows if not is_header_row(row)]
 
+def clean_header(row: List[Any]) -> List[str]:
+    """Nome de coluna em uma linha so: quebra, tab e espacos repetidos viram 1 espaco,
+    sem espaco nas pontas ("ANALISE \\nREALIZADA?" -> "ANALISE REALIZADA?")."""
+    return [" ".join(str(cell).split()) for cell in row]
+
 def choose_header(existing_row, source_header) -> List[Any]:
     """Linha 1 do arquivo atual, se for mesmo um cabecalho; senao, a dos CSVs de origem.
     Sem nenhum dos dois, falha: melhor manter o arquivo antigo do que gravar sem cabecalho."""
@@ -356,7 +361,7 @@ def upload_csv_to_drive(drive_service, folder_id: str, filename: str, rows: List
         logging.warning("Linha 1 do arquivo atual nao e um cabecalho valido; usando o dos CSVs de origem.")
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";", lineterminator="\n")
-    writer.writerow(header)
+    writer.writerow(clean_header(header))
     for row in rows:
         writer.writerow([str(cell) if cell is not None else "" for cell in row])
     csv_bytes = buffer.getvalue().encode("utf-8-sig")

@@ -50,6 +50,11 @@ class TestCabecalho(unittest.TestCase):
         self.conferir(self.compilar("DATA;INICIO\tEQUIPE\n01/07/2026;08:00;A\n"))
         self.conferir(self.compilar('"DATA;INICIO";EQUIPE\n01/07/2026;08:00;A\n'))
 
+    def test_nome_de_coluna_sem_quebra_nem_espaco_sobrando(self):
+        sujo = 'DATA;"INICIO \nREAL?";  EQUIPE   X \n01/07/2026;08:00;A\n02/07/2026;08:00;B\n'
+        for atual in (None, sujo):
+            self.conferir(self.compilar(atual, origem=sujo), "DATA;INICIO REAL?;EQUIPE X")
+
     def test_sem_cabecalho_em_lugar_nenhum_nao_grava(self):
         with self.assertRaises(RuntimeError):
             self.compilar(None, origem="01/07/2026;08:00;A\n")
