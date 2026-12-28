@@ -6,7 +6,8 @@ Fluxo:
   2. Le Plan_Principal!B5:CH de cada planilha-unidade (a lista de IDs vem
      automaticamente da coluna C da aba BD_Planilhas da planilha de controle).
   3. Normaliza, remove duplicados, ordena pela coluna A (data) e grava
-     COMPILADO.csv em DEST_FOLDER_ID (preservando a linha 1 se ja existir).
+     COMPILADO.csv em DEST_FOLDER_ID, sempre com o cabecalho na linha 1
+     (o do arquivo atual, se for valido; senao, o dos CSVs de FOLDER_ID).
   4. Carimba o timestamp em BD_Config_CE!C2.
 
 IDs/nomes tem defaults CE e podem ser sobrescritos por variaveis de ambiente.
@@ -37,6 +38,8 @@ FOLDER_ID = os.getenv("FOLDER_ID", "1fdfjTuxFa76YSgtbQ4-RQy0THlJy83Hs")
 # Destino do COMPILADO.csv = subpasta COMPLETO dentro da BACKUP_Planejamento.
 DEST_FOLDER_ID = os.getenv("DEST_FOLDER_ID", "11_6WbEe5m5EByGud9EPrim3scXujvLOq")
 DEST_CSV_NAME = os.getenv("DEST_CSV_NAME", "COMPILADO.csv")
+# Titulo da coluna A: e por ele que a linha de cabecalho e reconhecida.
+HEADER_FIRST_COLUMN = os.getenv("HEADER_FIRST_COLUMN", "DATA").strip().upper()
 
 # Fonte dos IDs das unidades: coluna C da aba BD_Planilhas da planilha de controle.
 # (mesma fonte da Etapa 2). Pode ser sobrescrito por SOURCE_SPREADSHEET_IDS (lista
@@ -317,32 +320,49 @@ def find_existing_file_in_folder(drive_service, folder_id: str, filename: str):
     files = response.get("files", [])
     return files[0]["id"] if files else None
 
-def get_first_csv_row_raw(existing_content: str) -> str:
+def get_first_csv_row(existing_content: str) -> List[str]:
     reader = csv.reader(io.StringIO(existing_content, newline=""), delimiter=";")
-    try:
-        first_row = next(reader)
-    except StopIteration:
-        return ""
-    buf = io.StringIO()
-    csv.writer(buf, delimiter=";", lineterminator="\n").writerow(first_row)
-    return buf.getvalue().rstrip("\n")
+    return next(reader, [])
 
-def upload_csv_to_drive(drive_service, folder_id: str, filename: str, rows: List[List[Any]]):
+def is_header_row(row: List[Any]) -> bool:
+    """Cabecalho = primeira celula e o titulo da coluna A (HEADER_FIRST_COLUMN)."""
+    return bool(row) and str(row[0]).strip().lstrip("\ufeff").upper() == HEADER_FIRST_COLUMN
+
+def split_header(rows: List[List[Any]]):
+    """Separa (cabecalho, dados). Tira TODA linha de cabecalho do meio dos dados:
+    sem isso a ordenacao por data joga o cabecalho pro fim do arquivo."""
+    header = next((row for row in rows if is_header_row(row)), None)
+    return header, [row for row in rows if not is_header_row(row)]
+
+def choose_header(existing_row, source_header) -> List[Any]:
+    """Linha 1 do arquivo atual, se for mesmo um cabecalho; senao, a dos CSVs de origem.
+    Sem nenhum dos dois, falha: melhor manter o arquivo antigo do que gravar sem cabecalho."""
+    if existing_row and is_header_row(existing_row):
+        # Largura diferente da origem = linha 1 corrompida (ja aconteceu: 11 de 85 colunas).
+        if not source_header or len(existing_row) == len(source_header):
+            return existing_row
+    if source_header:
+        return source_header
+    raise RuntimeError("Cabecalho nao encontrado (nem no arquivo atual, nem nos CSVs de origem). Nada foi gravado.")
+
+def upload_csv_to_drive(drive_service, folder_id: str, filename: str, rows: List[List[Any]], source_header=None):
     existing_id = find_existing_file_in_folder(drive_service, folder_id, filename)
-    first_line = ""
+    existing_row = None
     if existing_id:
-        logging.info(f"Arquivo '{filename}' encontrado. Preservando linha 1...")
-        first_line = get_first_csv_row_raw(download_csv_content(drive_service, existing_id))
+        logging.info(f"Arquivo '{filename}' encontrado. Lendo linha 1...")
+        existing_row = get_first_csv_row(download_csv_content(drive_service, existing_id))
+    header = choose_header(existing_row, source_header)
+    if existing_id and header is not existing_row:
+        logging.warning("Linha 1 do arquivo atual nao e um cabecalho valido; usando o dos CSVs de origem.")
     buffer = io.StringIO()
-    if first_line:
-        buffer.write(first_line + "\n")
     writer = csv.writer(buffer, delimiter=";", lineterminator="\n")
+    writer.writerow(header)
     for row in rows:
         writer.writerow([str(cell) if cell is not None else "" for cell in row])
     csv_bytes = buffer.getvalue().encode("utf-8-sig")
     media = MediaIoBaseUpload(io.BytesIO(csv_bytes), mimetype="text/csv", resumable=True)
     if existing_id:
-        logging.info(f"Substituindo conteudo de '{filename}' a partir da linha 2...")
+        logging.info(f"Substituindo conteudo de '{filename}'...")
         execute_with_retries(
             drive_service.files().update(fileId=existing_id, media_body=media, supportsAllDrives=True),
             description=f"atualizacao do arquivo '{filename}'",
@@ -529,10 +549,7 @@ def format_percent_value(value: Any) -> Any:
 
 def apply_column_formats(rows):
     result = []
-    for row_idx, row in enumerate(rows):
-        if row_idx == 0:
-            result.append(row)
-            continue
+    for row in rows:
         new_row = list(row)
         for col_idx in FORMAT_DATE_COLUMNS:
             if col_idx < len(new_row):
@@ -596,6 +613,10 @@ def main():
     if not all_rows:
         logging.info("Nenhum dado para salvar. Encerrando.")
         return
+    source_header, all_rows = split_header(all_rows)
+    if not all_rows:
+        logging.info("So cabecalho, nenhum dado para salvar. Encerrando.")
+        return
     all_rows = apply_column_formats(all_rows)
     before = len(all_rows)
     all_rows = remove_duplicate_rows(all_rows)
@@ -610,7 +631,7 @@ def main():
     all_rows = sorted(all_rows, key=sort_key)
 
     logging.info(f"Total de linhas a salvar: {len(all_rows)}")
-    upload_csv_to_drive(drive_service, DEST_FOLDER_ID, DEST_CSV_NAME, all_rows)
+    upload_csv_to_drive(drive_service, DEST_FOLDER_ID, DEST_CSV_NAME, all_rows, source_header)
 
     # 4) TIMESTAMP
     try:
